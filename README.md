@@ -52,15 +52,17 @@ cd i3-kitty-dropdown
 ./install.sh
 ```
 
-`install.sh` installs `~/.local/bin/i3-kitty-dropdown`, a local launcher that
-runs `python3 -m i3_kitty_dropdown` with this project's `src/` on
-`PYTHONPATH`. It also compiles the native tray helper to
+`install.sh` copies the Python package to
+`~/.local/lib/i3-kitty-dropdown/i3_kitty_dropdown`, writes the launcher
+`~/.local/bin/i3-kitty-dropdown`, and compiles the native tray helper to
 `~/.local/bin/i3-kitty-dropdown-tray`. The package does not need to be
-pip-installed.
+pip-installed, and the installed app does not reference the checkout — the
+source tree may live on a network mount, be moved, or be removed after
+installation. Re-run `install.sh` to update the installed copy.
 
-The source-tree wrappers in `bin/` do the same when run directly from a
-checkout. The installer does not edit your i3 configuration; it prints the
-snippet below.
+The source-tree wrappers in `bin/` run against the checkout directly and are
+only useful while developing. The installer does not edit your i3
+configuration; it prints the snippet below.
 
 `--systemd` additionally links and enables the optional user unit. The normal
 i3 setup starts the tray from i3's own autostart, so systemd is not required.
@@ -193,6 +195,7 @@ systemctl --user disable --now i3-kitty-dropdown.service 2>/dev/null || true
 rm -f ~/.config/systemd/user/i3-kitty-dropdown.service \
       ~/.local/bin/i3-kitty-dropdown \
       ~/.local/bin/i3-kitty-dropdown-tray
+rm -rf ~/.local/lib/i3-kitty-dropdown
 systemctl --user daemon-reload
 ```
 

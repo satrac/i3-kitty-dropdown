@@ -4,6 +4,7 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
 bin_dir=${HOME}/.local/bin
+lib_dir=${HOME}/.local/lib/i3-kitty-dropdown
 unit_dir=${HOME}/.config/systemd/user
 enable_systemd=0
 
@@ -15,9 +16,11 @@ for arg in "$@"; do
             cat <<EOF
 Usage: ./install.sh [--systemd]
 
-Installs ~/.local/bin/i3-kitty-dropdown, builds the native X11 tray helper,
-and prints the i3 configuration snippet.  The tray is normally started by
-i3's own autostart.
+Copies the Python package into ~/.local/lib/i3-kitty-dropdown, installs
+~/.local/bin/i3-kitty-dropdown, builds the native X11 tray helper, and
+prints the i3 configuration snippet.  The checkout is only needed to
+install or update; the installed app does not reference it.  The tray is
+normally started by i3's own autostart.
 
   --systemd      also link and enable i3-kitty-dropdown.service
                  (only useful if your i3 session reaches
@@ -33,7 +36,7 @@ EOF
     esac
 done
 
-mkdir -p "$bin_dir"
+mkdir -p "$bin_dir" "$lib_dir"
 
 backup_regular_file() {
     local path=$1
@@ -48,13 +51,26 @@ backup_regular_file() {
 backup_regular_file "$bin_dir/i3-kitty-dropdown"
 backup_regular_file "$bin_dir/i3-kitty-dropdown-tray"
 
-# Generate a local launcher instead of symlinking into the source tree. This
-# keeps the i3/systemd entry points on the local filesystem (important when
-# the project lives on a network mount) and lets the source tree move freely.
+# Install a self-contained copy of the package under ~/.local/lib. The
+# checkout may live on a network mount, or be moved/deleted later; the
+# installed app must keep working from local files.
+find "$lib_dir" -mindepth 1 -maxdepth 1 -type d \
+    -name '.i3_kitty_dropdown.*' -exec rm -rf {} +
+staging=$(mktemp -d "$lib_dir/.i3_kitty_dropdown.XXXXXX")
+cp -a "$root/src/i3_kitty_dropdown/." "$staging/"
+find "$staging" -type d -name __pycache__ -prune -exec rm -rf {} +
+find "$staging" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+chmod 755 "$staging"
+rm -rf "$lib_dir/i3_kitty_dropdown"
+mv -- "$staging" "$lib_dir/i3_kitty_dropdown"
+cp -f "$root/LICENSE" "$lib_dir/LICENSE"
+
+# Generate a local launcher that runs the installed copy. Keep it a regular
+# file: never symlink into the checkout, which may be on a network mount.
 cat > "$bin_dir/i3-kitty-dropdown" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-export PYTHONPATH="$root/src\${PYTHONPATH:+:\$PYTHONPATH}"
+export PYTHONPATH="$lib_dir\${PYTHONPATH:+:\$PYTHONPATH}"
 export I3_KITTY_DROPDOWN_TRAY_BIN="$bin_dir/i3-kitty-dropdown-tray"
 exec python3 -m i3_kitty_dropdown "\$@"
 EOF
@@ -79,6 +95,7 @@ else
 fi
 
 echo "installed:"
+echo "  $lib_dir/i3_kitty_dropdown"
 echo "  $bin_dir/i3-kitty-dropdown"
 if [[ $tray_built -eq 1 ]]; then
     echo "  $bin_dir/i3-kitty-dropdown-tray"
