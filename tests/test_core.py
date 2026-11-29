@@ -98,6 +98,14 @@ class ComputeGeometryTests(unittest.TestCase):
             (1920, 30, 1280, 512),
         )
 
+    def test_laptop_single_monitor_hidpi(self):
+        # blackslate: 2736x1824 internal panel, 41px i3bar.
+        rect = {"x": 0, "y": 0, "width": 2736, "height": 1783}
+        self.assertEqual(
+            compute_geometry(rect, percent=85, position="top", margin=0),
+            (0, 0, 2736, 1516),
+        )
+
     def test_degenerate_rect_has_positive_size(self):
         x, y, width, height = compute_geometry({}, percent=50)
         self.assertEqual((x, y, width, height), (0, 0, 1, 1))

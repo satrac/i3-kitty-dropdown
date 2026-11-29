@@ -121,6 +121,14 @@ running.
 - Visible on the focused workspace but behind another window -> focus it.
 - Visible on another workspace -> move it to the focused workspace and focus it.
 
+### Single monitor / HiDPI
+
+Placement uses the focused workspace's rect, so it behaves the same on a
+laptop with one display. HiDPI coordinates are still X pixels: on the 2736x1824
+internal panel with a 41px i3bar, 85% gives a 2736x1516 dropdown. Lower
+`I3_KITTY_DROPDOWN_PERCENT` if that feels too tall. The tray is optional — the
+hotkey works without PySide6 or an i3bar tray.
+
 ## How it works
 
 1. The tray service checks whether a `kitty-dropdown` window exists in i3's
