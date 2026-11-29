@@ -13,6 +13,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -90,10 +91,19 @@ def log(message: str) -> None:
         pass
 
 
-def _run(argv: list[str], *, timeout: float = 3.0) -> subprocess.CompletedProcess[str]:
+def _run(
+    argv: list[str], *, timeout: float = 3.0, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        argv, capture_output=True, text=True, timeout=timeout, check=False
+        argv, capture_output=True, text=True, timeout=timeout, check=False, env=env
     )
+
+
+def _x11_env() -> dict[str, str]:
+    """Force X11 for kitty even if the caller inherited a Wayland display."""
+    env = dict(os.environ)
+    env.pop("WAYLAND_DISPLAY", None)
+    return env
 
 
 def _detail(proc: subprocess.CompletedProcess[str]) -> str:
@@ -264,7 +274,11 @@ def wait_for_window(timeout: float = 3.0) -> dict[str, Any]:
 
 
 def kitty_remote(*args: str, timeout: float = 3.0) -> subprocess.CompletedProcess[str]:
-    return _run(["kitty", "@", "--to", f"unix:{SOCKET}", *args], timeout=timeout)
+    return _run(
+        ["kitty", "@", "--to", f"unix:{SOCKET}", *args],
+        timeout=timeout,
+        env=_x11_env(),
+    )
 
 
 def server_alive() -> bool:
@@ -349,6 +363,7 @@ def ensure_server() -> None:
                 stderr=kitty_log,
                 start_new_session=True,
                 close_fds=True,
+                env=_x11_env(),
             )
     except OSError as exc:
         raise RuntimeError(f"could not start kitty: {exc}") from exc
@@ -385,6 +400,7 @@ def _spawn_kitty_client() -> None:
             stderr=kitty_log,
             start_new_session=True,
             close_fds=True,
+            env=_x11_env(),
         )
 
 
@@ -533,24 +549,55 @@ def tray_service_running() -> bool:
     return False
 
 
+def tray_binary() -> str | None:
+    """Locate the native X11 XEmbed tray helper."""
+    override = os.environ.get("I3_KITTY_DROPDOWN_TRAY_BIN")
+    if override and os.access(override, os.X_OK):
+        return override
+
+    found = shutil.which("i3-kitty-dropdown-tray")
+    if found:
+        return found
+
+    candidate = Path(sys.argv[0]).resolve().with_name("i3-kitty-dropdown-tray")
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return str(candidate)
+
+    # Source checkout after `make -C tray`.
+    project_tray = (
+        Path(__file__).resolve().parents[2] / "tray" / "i3-kitty-dropdown-tray"
+    )
+    if project_tray.is_file() and os.access(project_tray, os.X_OK):
+        return str(project_tray)
+    return None
+
+
 def ensure_tray_running() -> None:
-    """Start the tray service if it is not already running."""
+    """Start the native tray helper if it is not already running."""
+    if os.environ.get("I3_KITTY_DROPDOWN_NO_TRAY"):
+        return
     if tray_service_running():
         return
     if not os.environ.get("DISPLAY"):
         return
+
+    path = tray_binary()
+    if not path:
+        log("native tray helper not found; hotkey-only mode")
+        return
+
     try:
         subprocess.Popen(
-            [sys.executable, "-m", "i3_kitty_dropdown", "--tray"],
+            [path],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
             close_fds=True,
         )
-        log("started tray service")
+        log("started native tray helper")
     except OSError as exc:
-        log(f"could not start tray service: {exc}")
+        log(f"could not start tray helper: {exc}")
 
 
 def current_state() -> str:

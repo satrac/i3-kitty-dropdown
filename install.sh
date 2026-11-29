@@ -15,8 +15,9 @@ for arg in "$@"; do
             cat <<EOF
 Usage: ./install.sh [--systemd]
 
-Installs ~/.local/bin/i3-kitty-dropdown and prints the i3 configuration
-snippet.  The tray is normally started by i3's own autostart.
+Installs ~/.local/bin/i3-kitty-dropdown, builds the native X11 tray helper,
+and prints the i3 configuration snippet.  The tray is normally started by
+i3's own autostart.
 
   --systemd      also link and enable i3-kitty-dropdown.service
                  (only useful if your i3 session reaches
@@ -45,6 +46,7 @@ backup_regular_file() {
 }
 
 backup_regular_file "$bin_dir/i3-kitty-dropdown"
+backup_regular_file "$bin_dir/i3-kitty-dropdown-tray"
 
 # Generate a local launcher instead of symlinking into the source tree. This
 # keeps the i3/systemd entry points on the local filesystem (important when
@@ -53,12 +55,34 @@ cat > "$bin_dir/i3-kitty-dropdown" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 export PYTHONPATH="$root/src\${PYTHONPATH:+:\$PYTHONPATH}"
+export I3_KITTY_DROPDOWN_TRAY_BIN="$bin_dir/i3-kitty-dropdown-tray"
 exec python3 -m i3_kitty_dropdown "\$@"
 EOF
 chmod 755 "$bin_dir/i3-kitty-dropdown"
 
+tray_built=0
+cc_bin=$(command -v cc || command -v gcc || true)
+if [[ -n $cc_bin ]]; then
+    if "$cc_bin" -std=c99 -O2 -Wall -Wextra \
+        -o "$bin_dir/i3-kitty-dropdown-tray" \
+        "$root/tray/i3-kitty-dropdown-tray.c" -lX11; then
+        chmod 755 "$bin_dir/i3-kitty-dropdown-tray"
+        tray_built=1
+    else
+        rm -f "$bin_dir/i3-kitty-dropdown-tray"
+        echo "warning: could not build the native tray helper." >&2
+        echo "         Install the X11 development headers (libx11) and retry." >&2
+    fi
+else
+    echo "warning: no C compiler found; the native tray helper was not built." >&2
+    echo "         The hotkey still works without it." >&2
+fi
+
 echo "installed:"
 echo "  $bin_dir/i3-kitty-dropdown"
+if [[ $tray_built -eq 1 ]]; then
+    echo "  $bin_dir/i3-kitty-dropdown-tray"
+fi
 
 if [[ $enable_systemd -eq 1 ]]; then
     mkdir -p "$unit_dir"
@@ -78,9 +102,10 @@ fi
 if ! command -v i3-msg >/dev/null 2>&1; then
     echo "warning: i3-msg not found in PATH" >&2
 fi
-if ! python3 -c 'import PySide6' >/dev/null 2>&1; then
-    echo "warning: PySide6 is not importable; the tray mode will not work." >&2
-    echo "         Install python-pyside6 (Arch) or PySide6 via pip." >&2
+if [[ $tray_built -eq 1 ]] && ! command -v rofi >/dev/null 2>&1 \
+        && ! command -v dmenu >/dev/null 2>&1; then
+    echo "note: neither rofi nor dmenu is installed; right-click will toggle" >&2
+    echo "      the dropdown instead of opening the tray menu." >&2
 fi
 
 cat <<EOF

@@ -7,8 +7,8 @@ A tray-aware dropdown terminal for [i3](https://i3wm.org/) and
 The kitty process runs as a hidden single-instance server. Showing and hiding
 uses kitty's own remote control (`resize-os-window`), so the window disappears
 completely from i3's window list — no scratchpad, no parked window, and the
-shell state survives. A tray icon in i3bar toggles the dropdown and exposes a
-small menu.
+shell state survives. A small native X11 tray icon (XEmbed, hosted by i3bar)
+toggles the dropdown and exposes a menu.
 
 ```
 SUPER+F12 / tray click  ->  show on the focused output (floating, 100% x 85%)
@@ -18,16 +18,17 @@ SUPER+F12 / tray click  ->  hide (kitty unmaps its own window)
 ## Why an i3 version?
 
 niri-kitty-dropdown uses niri's IPC to float, move and size the window. This
-version replaces that layer with i3's IPC (`i3-msg`) and uses the tray path
-i3bar understands: native XEmbed, or a StatusNotifierItem bridged by
-`snixembed` when Qt's platform theme prefers SNI. The kitty hide/show
-mechanism is unchanged.
+version replaces that layer with i3's IPC (`i3-msg`) and replaces the Qt tray
+with a small C X11/XEmbed helper. That is the native protocol i3bar speaks, so
+there is no Qt, no D-Bus, no StatusNotifierItem and no `snixembed` in the tray
+path. The kitty hide/show mechanism is unchanged.
 
 ## Requirements
 
 - Linux, i3 4.20+ (tested with 4.25), kitty (tested with 0.51.1)
 - Python 3.10+
-- PySide6 for the tray (`python-pyside6` on Arch, `PySide6` via pip)
+- A C compiler and X11 development headers for the tray helper
+  (`base-devel` + `libx11` on Arch, `build-essential` + `libx11-dev` on Debian)
 - i3bar with a tray, for example:
 
   ```i3config
@@ -37,11 +38,8 @@ mechanism is unchanged.
   }
   ```
 
-  Qt chooses the tray protocol from its platform theme. With the KDE platform
-  theme it registers a StatusNotifierItem, so run `snixembed` (the i3
-  autostart already does) or set `QT_QPA_PLATFORMTHEME=none` for the process
-  to fall back to i3bar's native XEmbed tray. Without either, the hotkey still
-  works; only the icon is missing.
+  The tray is optional. Without a compiler or the X11 headers the helper is
+  not built, but the hotkey/CLI still works.
 - `kitty` remote control is enabled **for this instance only** via the
   per-instance `allow_remote_control=socket` option; no global config change is
   needed.
@@ -56,7 +54,9 @@ cd i3-kitty-dropdown
 
 `install.sh` installs `~/.local/bin/i3-kitty-dropdown`, a local launcher that
 runs `python3 -m i3_kitty_dropdown` with this project's `src/` on
-`PYTHONPATH`. The package does not need to be pip-installed.
+`PYTHONPATH`. It also compiles the native tray helper to
+`~/.local/bin/i3-kitty-dropdown-tray`. The package does not need to be
+pip-installed.
 
 The source-tree wrappers in `bin/` do the same when run directly from a
 checkout. The installer does not edit your i3 configuration; it prints the
@@ -70,8 +70,8 @@ i3 setup starts the tray from i3's own autostart, so systemd is not required.
 Add these lines to `~/.config/i3/config` (or an included file):
 
 ```i3config
-# Start the XEmbed tray icon at login. i3bar's tray speaks XEmbed, and Qt's
-# QSystemTrayIcon uses it automatically on X11.
+# Start the native XEmbed tray icon at login. No Qt, D-Bus or snixembed is
+# involved; i3bar hosts the icon directly.
 exec --no-startup-id ~/.local/bin/i3-kitty-dropdown --tray
 
 # Toggle the dropdown. The niri setup uses SUPER+F12; pick whatever is free
@@ -99,11 +99,11 @@ i3-kitty-dropdown --show            # show, place, focus
 i3-kitty-dropdown --hide            # hide
 i3-kitty-dropdown --status          # visible | hidden | stopped
 i3-kitty-dropdown --close-terminal  # close the shell and the kitty server
-i3-kitty-dropdown --tray            # run the tray service
+i3-kitty-dropdown --tray            # run the native XEmbed tray helper
 i3-kitty-dropdown                   # same as --tray
 ```
 
-Tray menu:
+Tray menu (right-click, via rofi or dmenu):
 
 - **Toggle dropdown** — show/hide the dropdown
 - **Close terminal** — closes the shell and the hidden kitty server
@@ -127,12 +127,25 @@ Placement uses the focused workspace's rect, so it behaves the same on a
 laptop with one display. HiDPI coordinates are still X pixels: on the 2736x1824
 internal panel with a 41px i3bar, 85% gives a 2736x1516 dropdown. Lower
 `I3_KITTY_DROPDOWN_PERCENT` if that feels too tall. The tray is optional — the
-hotkey works without PySide6 or an i3bar tray.
+hotkey works without a tray.
+
+### Lightweight tray
+
+The tray is one small C binary, not a Qt application. It docks through XEmbed
+and derives the status dot directly from the X11 window tree, so it does not
+poll Python or `i3-msg`. It sits at about 3 MB RSS (the Qt tray it replaced was
+around 109 MB); the only other long-lived process is the hidden kitty server,
+which is the terminal itself.
+
+Set `I3_KITTY_DROPDOWN_NO_TRAY=1` to run the hotkey-only dropdown with no tray
+process at all.
 
 ## How it works
 
-1. The tray service checks whether a `kitty-dropdown` window exists in i3's
-   tree, and whether the hidden kitty server has a terminal.
+1. The CLI checks whether a `kitty-dropdown` window exists in i3's tree, and
+   whether the hidden kitty server has a terminal. The native tray helper
+   independently sees the same window through X11: viewable = visible,
+   present-but-unmapped = hidden, absent = stopped.
 2. On show, it starts this hidden kitty server if needed:
 
    ```sh
@@ -150,9 +163,12 @@ hotkey works without PySide6 or an i3bar tray.
    automatically excludes i3bar and works on any output.
 4. On hide, `kitty @ resize-os-window --action=hide --match all` unmaps the
    window. The kitty process and shell keep running.
-5. A one-second poll updates the tray icon and tooltip.
+5. The native tray helper docks into i3bar with `_NET_SYSTEM_TRAY_REQUEST_DOCK`,
+   scans the X11 window tree once per second to update its status dot, and
+   spawns the CLI on click. No Python process sits between clicks.
 
-Logs: `~/.local/state/i3-kitty-dropdown/tray.log` and `kitty.log`.
+Logs: `~/.local/state/i3-kitty-dropdown/tray.log` and `kitty.log` (written by
+the CLI). Tray helper errors go to its stderr, normally the i3 session log.
 
 ## Environment
 
@@ -161,6 +177,11 @@ Logs: `~/.local/state/i3-kitty-dropdown/tray.log` and `kitty.log`.
 - `I3_KITTY_DROPDOWN_BORDER` — border width in pixels (default `2`; `0` disables)
 - `I3_KITTY_DROPDOWN_MARGIN` — inset from the workspace edges in pixels
   (default `0`)
+- `I3_KITTY_DROPDOWN_NO_TRAY` — set to a non-empty value to skip the tray
+  entirely (hotkey-only, useful on a minimal laptop)
+- `I3_KITTY_DROPDOWN_TRAY_BIN` — explicit path to the native tray helper
+- `I3_KITTY_DROPDOWN_CLI` — path the tray helper should execute (normally
+  derived from its own location)
 
 `KITTY_DROPDOWN_PERCENT` is also accepted as a fallback for parity with
 niri-kitty-dropdown.
@@ -170,7 +191,8 @@ niri-kitty-dropdown.
 ```sh
 systemctl --user disable --now i3-kitty-dropdown.service 2>/dev/null || true
 rm -f ~/.config/systemd/user/i3-kitty-dropdown.service \
-      ~/.local/bin/i3-kitty-dropdown
+      ~/.local/bin/i3-kitty-dropdown \
+      ~/.local/bin/i3-kitty-dropdown-tray
 systemctl --user daemon-reload
 ```
 
@@ -180,7 +202,9 @@ Remove the three i3 configuration lines, then `i3-msg reload`.
 
 - Hiding is a kitty feature; other terminals are not supported.
 - i3 must be the running window manager; the placement code uses `i3-msg`.
-- The tray icon requires i3bar's XEmbed tray. The CLI/hotkey does not.
+- The tray icon requires i3bar's XEmbed tray. The CLI/hotkey does not; if the
+  helper is not built, everything except the icon still works.
+- The tray menu needs `rofi` or `dmenu`; without either, right-click toggles.
 - The current kitty window gets a new i3 container id each time it is shown;
   the app always re-discovers it by its `kitty-dropdown` WM_CLASS.
 - If i3 is restarted, the hidden kitty server survives. If the X session ends,

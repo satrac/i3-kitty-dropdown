@@ -4,4 +4,5 @@ set -euo pipefail
 self=$(readlink -f -- "${BASH_SOURCE[0]}")
 root=$(cd -- "$(dirname -- "$self")/.." && pwd)
 export PYTHONPATH="$root/src${PYTHONPATH:+:$PYTHONPATH}"
+export I3_KITTY_DROPDOWN_TRAY_BIN="${I3_KITTY_DROPDOWN_TRAY_BIN:-$root/tray/i3-kitty-dropdown-tray}"
 exec python3 -m i3_kitty_dropdown "$@"

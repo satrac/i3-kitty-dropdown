@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     action.add_argument(
         "--tray",
         action="store_true",
-        help="run the tray icon service",
+        help="run the native X11 tray helper",
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
