@@ -1,0 +1,21 @@
+[Unit]
+Description=i3 Kitty Dropdown tray
+Documentation=https://github.com/satrac/i3-kitty-dropdown
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=DISPLAY
+ConditionPathExists=%t/i3
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/i3-kitty-dropdown --tray
+Restart=on-failure
+RestartSec=2
+Environment=PYTHONUNBUFFERED=1
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical-session.target

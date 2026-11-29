@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Hotkey wrapper: i3 bindings call this without arguments.
+set -euo pipefail
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+root=$(cd -- "$(dirname -- "$self")/.." && pwd)
+if [[ $# -eq 0 ]]; then
+    set -- --toggle
+fi
+exec "$root/bin/i3-kitty-dropdown" "$@"

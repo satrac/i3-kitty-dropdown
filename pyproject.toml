@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "i3-kitty-dropdown"
+version = "0.1.0"
+description = "Tray-aware dropdown terminal for i3 + kitty"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "John Monteiro", email = "satrac@gmail.com" }]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Desktop Environment :: Window Managers",
+    "Topic :: Terminals",
+]
+dependencies = []
+
+[project.optional-dependencies]
+tray = ["PySide6>=6.5"]
+
+[project.scripts]
+i3-kitty-dropdown = "i3_kitty_dropdown.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/satrac/i3-kitty-dropdown"
+Issues = "https://github.com/satrac/i3-kitty-dropdown/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
